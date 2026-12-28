@@ -1,0 +1,34 @@
+// atto-cluster-conformance: Atto contract fixture — NOT_EXECUTED.
+//
+// The org language policy (README.md) names Rust and Atto as the only
+// implementation and testing languages. tests/model.rs carries the Rust
+// contract model; this file mirrors the same rules in Atto. The Atto
+// backend for this repo has not been verified yet, so every case here is
+// NOT_EXECUTED until a backend lands and this file actually runs. Skipped
+// cases never count as passing.
+use namespace cluster_conformance;
+
+// Positive: a suite passes only when every case passed. Skipped cases
+// never count as passing, and one failure blocks the suite.
+pub fnc all_passed(int total, int passed, int failed) -> bool {
+  if failed > 0; do return false; fi
+  return passed == total;
+}
+
+// Negative: a skip is not a pass — it must carry a reason and it keeps
+// the suite from being fully green.
+pub fnc skip_needs_reason(int has_reason) -> bool {
+  return has_reason == 1;
+}
+
+// Positive: evidence requires an exact revision. A run without one is
+// not evidence.
+pub fnc evidence_valid(int has_exact_revision) -> bool {
+  return has_exact_revision == 1;
+}
+
+// Negative: a suite without a negative case is incomplete — every suite
+// requires at least one negative case.
+pub fnc suite_complete(int negative_cases) -> bool {
+  return negative_cases >= 1;
+}
