@@ -10,6 +10,7 @@ atto-transport = { git = "https://github.com/atto-cluster/atto-transport.git", r
 atto-streams = { git = "https://github.com/atto-cluster/atto-streams.git", rev = "dd74f7ffd5b3206ce4c723a89416a273d6f80366" }
 atto-deploy = { git = "https://github.com/atto-cluster/atto-deploy.git", rev = "0d10c1aabc99323348cfe73ab8b4bcdcdce80c46" }
 [dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
 rcgen = "0.13"
 tempfile = "3"
 time = "=0.3.44"
