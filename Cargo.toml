@@ -3,3 +3,20 @@ name = "atto-cluster-conformance"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[dependencies]
+atto-wire = { git = "https://github.com/atto-cluster/atto-wire.git", rev = "aab6ab0dd1571da40d1ad1b95183947416786fa3" }
+atto-transport = { git = "https://github.com/atto-cluster/atto-transport.git", rev = "955820375a4bcb0cfe66d596007360da567f4e7b" }
+atto-streams = { git = "https://github.com/atto-cluster/atto-streams.git", rev = "dd74f7ffd5b3206ce4c723a89416a273d6f80366" }
+atto-deploy = { git = "https://github.com/atto-cluster/atto-deploy.git", rev = "0d10c1aabc99323348cfe73ab8b4bcdcdce80c46" }
+[dev-dependencies]
+rcgen = "0.13"
+tempfile = "3"
+time = "=0.3.44"
+
+[features]
+live = []
+
+[[test]]
+name = "topology"
+required-features = ["live"]

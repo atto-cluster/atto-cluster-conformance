@@ -1,0 +1,49 @@
+name: Cluster integration
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-cluster/atto-deploy
+          ref: 0d10c1aabc99323348cfe73ab8b4bcdcdce80c46
+          path: recipe
+          persist-credentials: false
+      - run: mkdir image
+      - run: cp recipe/Containerfile image/
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-cluster/atto-node
+          ref: e788703821c6ec3f9a70d71bc12b8183e4eab306
+          path: daemon
+          persist-credentials: false
+      - run: cargo build --manifest-path daemon/Cargo.toml --bin atto-node
+      - run: cp daemon/target/debug/atto-node image/atto-node
+      - run: docker build -f image/Containerfile -t atto-node:live image
+      - name: Test native
+        env:
+          ATTO_NODE: ${{ github.workspace }}/daemon/target/debug/atto-node
+          ATTO_MODE: native
+        run: cargo test --features live --test topology -- --nocapture
+      - name: Test oci
+        env:
+          ATTO_NODE: ${{ github.workspace }}/daemon/target/debug/atto-node
+          ATTO_MODE: oci
+        run: cargo test --features live --test topology -- --nocapture
+      - name: Test mixed
+        env:
+          ATTO_NODE: ${{ github.workspace }}/daemon/target/debug/atto-node
+          ATTO_MODE: mixed
+        run: cargo test --features live --test topology -- --nocapture
+      - name: Test inverse
+        env:
+          ATTO_NODE: ${{ github.workspace }}/daemon/target/debug/atto-node
+          ATTO_MODE: inverse
+        run: cargo test --features live --test topology -- --nocapture
