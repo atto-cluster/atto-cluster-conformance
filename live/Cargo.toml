@@ -1,0 +1,13 @@
+[package]
+name = "atto-live-counter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+atto-consensus = { path = "../quorum" }
+atto-broker = { git = "https://github.com/atto-cluster/atto-broker.git", rev = "f9ce58a0be44beac7dd288e2772d6b89cc22ff4b" }
+atto-transport = { git = "https://github.com/atto-cluster/atto-transport.git", rev = "03ef2c26cbed982344feb0276271a13159e12d30" }
+rcgen = "0.13"
+tempfile = "3"
+rustls = { version = "0.23", default-features = false, features = ["ring","std"] }

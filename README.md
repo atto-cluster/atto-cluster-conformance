@@ -109,3 +109,31 @@ Truffle root type before invoking its CallTarget with three boxed signed
 host owns the copied scalar state and all process I/O. These restricted
 guests receive no network, file or storage capabilities. Worker mode is
 a std conformance adapter. No language keyword, core or alloc API changes.
+
+## Live JVM exchange
+
+The Live JVM and broker interop workflow builds two independent compilers
+and starts two guest workers, 15 native voter processes and two mutually
+authenticated broker processes on the runner. Java and Graal each retain a
+separate Counter state. Each receives the result of a real replicated Fold
+turn and sends its own result back as the next input. Rust owns the std
+host adapter, channel, broker connections, delivery numbers and placement
+operations. The guest programs use ordinary guarded receive methods.
+
+| Sequence | Sender | Counter result | Committed Fold state |
+| --- | --- | ---: | ---: |
+| 1 | Java | 11 | 11 |
+| 2 | Graal | 11 | 33 |
+| 3 | Java | 44 | 110 |
+| 4 | Graal | 121 | 341 |
+| 5 | Java | 385 | 1,067 |
+| 6 | Graal | 1,188 | 3,322 |
+
+Sequence 4 forces broker A to exit after reading the upstream commit and
+before writing its reply. The same request must recover on B. Both paths
+are then unavailable. After a committed move, fresh broker connections
+must reject the previous owner and replay 341 at the new one. The last
+direct delivery checks the brokered and direct paths share the same state.
+The run exercises real message exchange under process failure on one host.
+Only the Raft guest is durably replicated. The two JVM workers keep local
+state and the adapter does not implement general guest Proxy syntax.
