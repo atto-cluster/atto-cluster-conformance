@@ -1,0 +1,10 @@
+[package]
+name = "atto-counter-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+libloading = "0.8"
+wasmi = "0.40"
+tempfile = "3"
