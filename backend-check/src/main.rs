@@ -60,14 +60,20 @@ fn direct(dir: &Path) {
 
 fn graal(dir: &Path) {
     let input = dir.join("increment.atto");
+    let profile = "define dimension Time; define unit Second: Time; \
+        type Bounded = int where self >= 0 and self <= 1000000000; ";
     for (s, d, expected) in CASES {
-        let source = format!("pub fnc main(): int {{ return {s} + {d}; }}\n");
+        let source = format!("{profile}pub fnc main() -> int {{ return ({s} + {d}) as Bounded; }}\n");
         fs::write(&input, source).unwrap();
         let result = compiler().args(["--verify=strict", "--print-i64"]).arg(&input).output().unwrap();
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), expected.to_string());
     }
-    println!("backend_graal strict Truffle JVM: 4 scalar updates");
+    fs::write(&input, format!("{profile}pub fnc main() -> int {{ return 1000000001 as Bounded; }}")).unwrap();
+    let denied = compiler().args(["--verify=strict", "--print-i64"]).arg(&input).output().unwrap();
+    assert!(!denied.status.success() && denied.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_REFINEMENT"));
+    println!("backend_graal strict Truffle JVM: 4 scalar updates, 1 bounded denial");
 }
 
 fn main() {
