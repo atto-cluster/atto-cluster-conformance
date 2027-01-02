@@ -72,7 +72,8 @@ fn graal(dir: &Path) {
     fs::write(&input, format!("{profile}pub fnc main() -> int {{ return 1000000001 as Bounded; }}")).unwrap();
     let denied = compiler().args(["--verify=strict", "--print-i64"]).arg(&input).output().unwrap();
     assert!(!denied.status.success() && denied.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_REFINEMENT"));
+    let diagnostic = String::from_utf8_lossy(&denied.stderr);
+    assert!(diagnostic.contains("E_VERIFY_UNPROVEN: refinement cast may fail"), "{diagnostic}");
     println!("backend_graal strict Truffle JVM: 4 scalar updates, 1 bounded denial");
 }
 
