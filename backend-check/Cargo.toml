@@ -1,0 +1,8 @@
+[package]
+name = "atto-backend-check"
+edition = "2021"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+jni = { version = "=0.21.1", features = ["invocation"] }

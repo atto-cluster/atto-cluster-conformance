@@ -1,0 +1,36 @@
+name: Independent JVM guest checks
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            revision: 6d87da62693993aaad3e1dabecc391782894b684
+          - backend: graal
+            revision: 80e2986fe145d07e85e10b0fa7607b4c33e0e724
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.${{ matrix.backend }}
+          ref: ${{ matrix.revision }}
+          path: compiler
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - name: Build compiler
+        working-directory: compiler
+        run: mvn -B -ntp -Dmaven.test.skip=true compile dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
+      - name: Execute guest with pinned backend
+        working-directory: compiler
+        run: cargo run --manifest-path ../backend-check/Cargo.toml -- ${{ matrix.backend }}
