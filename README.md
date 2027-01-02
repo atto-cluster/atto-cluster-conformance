@@ -137,3 +137,25 @@ direct delivery checks the brokered and direct paths share the same state.
 The run exercises real message exchange under process failure on one host.
 Only the Raft guest is durably replicated. The two JVM workers keep local
 state and the adapter does not implement general guest Proxy syntax.
+
+### Additional compiler pairs
+
+The side-check Rust host uses the same broker Counter fixture and the
+same process controller. Each worker must reject an unguarded mutation
+and return the expected value for 256 signed boundary combinations before
+it joins the exchange. The native workers load only the pinned compilers'
+generated transition artifacts. The WebAssembly workers use an empty
+import set. Processes communicate only through the std host adapter.
+
+| Lane | First worker | Second worker |
+| --- | --- | --- |
+| native | LLVM shared object | Forge shared object |
+| managed | Cranelift object linked into a shared library | .NET generated class under CoreCLR 10 |
+| web | atto-source.rs emitting WebAssembly | LLVM emitting WebAssembly through Clang |
+
+The .NET compiler is published as NativeAOT. Its generated guest in this
+test runs under CoreCLR. The WebAssembly lane identifies its two actual
+frontends explicitly. Neither uses a separate atto-source.wasm checkout.
+This is restricted actor profile evidence. The live test does not establish
+general language parity, standalone distributed scheduling inside each
+backend or durable storage in the guest process.

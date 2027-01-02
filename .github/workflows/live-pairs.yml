@@ -1,0 +1,99 @@
+name: Cross-compiler live Counter exchange
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [native, managed, web]
+    env:
+      ATTO_PAIR: ${{ matrix.pair }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/live-target
+      ATTO_WORKER_BIN: ${{ github.workspace }}/live-target/debug/atto-counter-host
+      ATTO_QUORUM_BIN: ${{ github.workspace }}/live-target/debug/atto-quorum
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-cluster/atto-consensus
+          ref: 215eccf43e9604c20e0d265472c8d65c031e0160
+          path: quorum
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.pair == 'native' || matrix.pair == 'web'
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: eb6a87ba38d3586cd1331ca6ea54a3f2a403b2f9
+          path: llvm
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.pair == 'native'
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: 77bc44bdf8823aac5880d65aa3980351a463be89
+          path: forge
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.pair == 'managed'
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: c0e2ad9649093d51755e94bff2b80d32eb0cdb9c
+          path: cranelift
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.pair == 'managed'
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 12bfb95c199df6d530700ae5dd8477cafec4f4ae
+          path: net
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: matrix.pair == 'web'
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 4fc28aa1099ed50abb968af2c0b3e5e90091f9ed
+          path: wasm
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.pair == 'managed'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build .NET NativeAOT compiler
+        if: matrix.pair == 'managed'
+        working-directory: net
+        run: dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 -o build
+      - name: Build Cranelift compiler
+        if: matrix.pair == 'managed'
+        working-directory: cranelift
+        run: cargo build --locked --target-dir build --bin orescranelift
+      - name: Install LLVM tools
+        if: matrix.pair != 'managed'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld llvm-dev cmake ninja-build
+      - name: Build LLVM compiler
+        if: matrix.pair != 'managed'
+        working-directory: llvm
+        run: |
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 2
+      - name: Build Forge compiler
+        if: matrix.pair == 'native'
+        working-directory: forge
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target forge_scalar --parallel 2
+      - name: Build independent Rust WebAssembly compiler
+        if: matrix.pair == 'web'
+        working-directory: wasm
+        run: cargo build --locked --target-dir build --bin attoc
+      - run: cargo build --manifest-path side-check/Cargo.toml
+      - run: cargo build --manifest-path quorum/Cargo.toml --bin atto-quorum
+      - name: Check transitions, receipt loss, stale routes and migration across compilers
+        run: cargo run --manifest-path live/Cargo.toml

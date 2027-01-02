@@ -1,4 +1,4 @@
-//! Independent JVM applications, two broker processes and a real keyed
+//! Independent Atto applications, two broker processes and a real keyed
 //! Raft guest. All transport and credential handling stays in the std host.
 #[path="../../quorum/tests/support/keyed_lab.rs"]
 mod lab;
@@ -20,7 +20,7 @@ struct Guest(Process,BufReader<ChildStdout>);
 impl Guest {
     fn new(name:&str)->Self {
         let mut child=Command::new(env::var_os("ATTO_WORKER_BIN").unwrap())
-            .arg(format!("{name}-worker")).current_dir(name)
+            .arg(format!("{name}-worker")).current_dir(if name=="llvm-wasm" {"llvm"} else {name})
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let out=BufReader::new(child.stdout.take().unwrap());
         let mut guest=Self(Process(child),out);
@@ -115,8 +115,15 @@ fn main() {
     if env::args().nth(1).as_deref()==Some("broker") {
         return broker(&env::args().nth(2).unwrap());
     }
-    let mut java=Guest::new("java");
-    let mut graal=Guest::new("graal");
+    let (left_name,right_name)=match env::var("ATTO_PAIR").as_deref() {
+        Err(env::VarError::NotPresent)|Ok("jvm")=>("java","graal"),
+        Ok("native")=>("llvm","forge"),
+        Ok("managed")=>("cranelift","net"),
+        Ok("web")=>("wasm","llvm-wasm"),
+        _=>panic!("unknown guest pair"),
+    };
+    let mut sender=Guest::new(left_name);
+    let mut responder=Guest::new(right_name);
     let root=tempfile::tempdir().unwrap();
     let mut lab=Lab::new(root.path());
     for g in 0..3 {lab.start(g);}
@@ -125,7 +132,7 @@ fn main() {
     let mut app=Proxy::open(&config,false).unwrap();
     let mut admin=Proxy::open(&config,true).unwrap();
     let key=actor(21);
-    let v1=java.receive(11);
+    let v1=sender.receive(11);
     assert_eq!(v1,11);
     let first=app.send(&key,1,v1,BUDGET).unwrap();
     assert_eq!(first.state,11);
@@ -137,13 +144,13 @@ fn main() {
     let send=|pair:&mut Pair<Client>,r:Route,seq,value|->Reply {
         pair.call(&delivery(r,&key,seq,value),domain.scope(),domain.groups,now).unwrap()
     };
-    let v2=graal.receive(first.state);
+    let v2=responder.receive(first.state);
     let second=send(&mut pair,route,2,v2);
     assert_eq!((v2,second.status,second.state),(11,Status::Processed,33));
-    let v3=java.receive(second.state);
+    let v3=sender.receive(second.state);
     let third=send(&mut pair,route,3,v3);
     assert_eq!((v3,third.status,third.state),(44,Status::Processed,110));
-    let v4=graal.receive(third.state);
+    let v4=responder.receive(third.state);
     let fourth=send(&mut pair,route,4,v4);
     assert_eq!((v4,fourth.status,fourth.state),(121,Status::Processed,341));
     assert_eq!(a.0.wait().unwrap().code(),Some(42),"lost response path was not exercised");
@@ -165,13 +172,13 @@ fn main() {
     assert_eq!(send(&mut pair,route,5,1).status,Status::Stale);
     let replay=send(&mut pair,current,4,v4);
     assert_eq!((replay.status,replay.state),(Status::Processed,341));
-    let v5=java.receive(replay.state);
+    let v5=sender.receive(replay.state);
     let fifth=send(&mut pair,current,5,v5);
     assert_eq!((v5,fifth.status,fifth.state),(385,Status::Processed,1067));
-    let v6=graal.receive(fifth.state);
+    let v6=responder.receive(fifth.state);
     let last=app.send(&key,6,v6,BUDGET).unwrap();
     assert_eq!((v6,last.state,last.sequence,last.generation),(1188,3322,6,2));
-    java.finish();
-    graal.finish();
-    println!("canonical Java and Graal guests, three Raft groups, two active brokers, lost receipt, cold reconnect and migrated generation=2 state=3322");
+    sender.finish();
+    responder.finish();
+    println!("canonical {left_name} and {right_name} guests, three Raft groups, two active brokers, lost receipt, cold reconnect and migrated generation=2 state=3322");
 }
