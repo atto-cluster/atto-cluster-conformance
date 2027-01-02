@@ -1,4 +1,4 @@
-//! Disjoint execution gates. Only the compiler runs with the Maven classpath.
+//! Disjoint execution gates. Java emission runs without Truffle at runtime. Graal uses its own CallTarget.
 use jni::{objects::JValue, InitArgsBuilder, JNIVersion, JavaVM};
 use std::{env, fs, path::Path, process::Command};
 
@@ -18,7 +18,7 @@ fn compiler() -> Command {
     cmd
 }
 
-fn direct(dir: &Path) {
+fn direct(dir: &Path, serve: bool) {
     let source = include_str!("../counter.atto");
     let input = dir.join("counter.atto");
     let output = dir.join("AttoDurableCounterV1.java");
@@ -47,6 +47,11 @@ fn direct(dir: &Path) {
         let args = [state, op, delta].map(JValue::Long);
         env.call_static_method(&class, "transition", "(JJJ)J", &args).unwrap().j().unwrap()
     };
+    exercise(&mut apply,serve);
+    eprintln!("backend_java generated Counter with sealed access denial");
+}
+
+fn exercise(mut apply: impl FnMut(i64,i64,i64)->i64, serve: bool) {
     for (s, d, expected) in CASES {
         assert_eq!(apply(s, 1, d), expected);
         assert_eq!(apply(expected, 2, 0), expected);
@@ -55,7 +60,61 @@ fn direct(dir: &Path) {
         (1, 1, i64::MAX), (0, 3, 1)] {
         assert_eq!(apply(s, op, d), -1);
     }
-    println!("backend_java direct Counter: sealed denial, 4 updates, 4 reads, 6 denials");
+    if !serve {return;}
+    use std::io::{self,BufRead,Write};
+    let mut state=0;
+    println!("COUNTER 0");
+    io::stdout().flush().unwrap();
+    for line in io::stdin().lock().lines() {
+        let delta=line.unwrap().parse::<i64>().unwrap();
+        let next=apply(state,1,delta);
+        assert!(next>state);
+        state=next;
+        assert_eq!(apply(state,2,0),state);
+        println!("COUNTER {state}");
+        io::stdout().flush().unwrap();
+    }
+}
+
+fn truffle(serve:bool) {
+    use jni::objects::{JObject,JString};
+    let cp=fs::read_to_string("target/classpath.txt").unwrap();
+    let path=format!("-Djava.class.path=target/classes:{}",cp.trim());
+    let args=InitArgsBuilder::new().version(JNIVersion::V8).option(&path)
+        .option("--enable-native-access=ALL-UNNAMED").build().unwrap();
+    let vm=JavaVM::new(args).unwrap();
+    let mut env=vm.attach_current_thread().unwrap();
+    let class=env.find_class("dev/oreslang/compiler/DurableCounterTruffleV1").unwrap();
+    let src=include_str!("../counter.atto");
+    let invalid=env.new_string(src.replace("s.count +","self.count +")).unwrap();
+    let signature="(Ljava/lang/String;)Lcom/oracle/truffle/api/CallTarget;";
+    assert!(env.call_static_method(&class,"compile",signature,&[JValue::Object(&invalid)]).is_err());
+    let err=env.exception_occurred().unwrap();
+    env.exception_clear().unwrap();
+    assert!(env.is_instance_of(&err,"java/lang/IllegalArgumentException").unwrap());
+    let reason=env.call_method(&err,"getMessage","()Ljava/lang/String;",&[]).unwrap().l().unwrap();
+    let text:String=env.get_string(&JString::from(reason)).unwrap().into();
+    assert!(text.contains("E_SEALED"),"{text}");
+    let input=env.new_string(src).unwrap();
+    let turn=env.call_static_method(&class,"compile",signature,&[JValue::Object(&input)])
+        .unwrap().l().unwrap();
+    let root=env.call_method(&turn,"getRootNode","()Lcom/oracle/truffle/api/nodes/RootNode;",&[])
+        .unwrap().l().unwrap();
+    assert!(env.is_instance_of(&root,&class).unwrap());
+    exercise(|s,op,d| {
+        env.with_local_frame(24,|env|->jni::errors::Result<i64> {
+            let values=env.new_object_array(3,"java/lang/Object",JObject::null())?;
+            for (i,n) in [s,op,d].into_iter().enumerate() {
+                let obj=env.call_static_method("java/lang/Long","valueOf","(J)Ljava/lang/Long;",
+                    &[JValue::Long(n)])?.l()?;
+                env.set_object_array_element(&values,i as i32,&obj)?;
+            }
+            let result=env.call_method(&turn,"call","([Ljava/lang/Object;)Ljava/lang/Object;",
+                &[JValue::Object(&values)])?.l()?;
+            env.call_method(result,"longValue","()J",&[])?.j()
+        }).unwrap()
+    },serve);
+    eprintln!("backend_graal checked Counter Truffle root and sealed access denial");
 }
 
 fn graal(dir: &Path) {
@@ -81,8 +140,10 @@ fn main() {
     let dir = env::current_dir().unwrap().join("target/backend-output");
     fs::create_dir(&dir).unwrap();
     match env::args().nth(1).as_deref() {
-        Some("java") => direct(&dir),
-        Some("graal") => graal(&dir),
+        Some("java") => direct(&dir,false),
+        Some("graal") => {graal(&dir);truffle(false);}
+        Some("java-worker") => direct(&dir,true),
+        Some("graal-worker") => truffle(true),
         _ => panic!("expected java or graal"),
     }
 }
