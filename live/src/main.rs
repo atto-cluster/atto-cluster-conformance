@@ -44,12 +44,18 @@ impl Guest {
     }
 }
 
+mod reply_path;
+use reply_path::ReplyPath;
 type Client=rustls::StreamOwned<rustls::ClientConnection,TcpStream>;
 
 // Each front door has its own test trust root and pinned application.
 // The upstream is the cluster's one logical application role. Brokers
 // cannot submit administrative commands through this authenticated stream.
 fn start_broker(root:&Path,name:&str)->(Process,Client) {
+    open_broker(root,name,None)
+}
+
+fn open_broker(root:&Path,name:&str,link:Option<&ReplyPath>)->(Process,Client) {
     use rcgen::*;
     let dir=root.join(name);
     fs::create_dir(&dir).unwrap();
@@ -74,6 +80,7 @@ fn start_broker(root:&Path,name:&str)->(Process,Client) {
     let mut line=String::new();
     BufReader::new(process.0.stdout.take().unwrap()).read_line(&mut line).unwrap();
     let addr=line.trim().parse().unwrap();
+    let addr=link.map_or(addr,|p|p.attach(addr));
     let stream=connect(addr,"broker.test".into(),ca.der().to_vec(),app,app_key).unwrap();
     assert_eq!(stream.conn.peer_certificates().unwrap()[0].as_ref(),cert.as_slice());
     (process,stream)
@@ -93,9 +100,16 @@ fn broker(name:&str) {
     let mut down=tls.accept(listener.accept().unwrap().0).unwrap();
     loop {
         let result=keyed::relay(&mut down,domain.scope(),domain.groups,now,|request| {
+            if name=="a2" && request.sequence==6 {
+                // Catch a test which silently fell back before B committed.
+                assert_eq!(fs::read("b2/receipt").unwrap(),3322u64.to_be_bytes());
+            }
             let response=upstream.call(request).map_err(|_|io::ErrorKind::ConnectionAborted)?;
             eprintln!("relay={name} sequence={} status={:?} state={}",
                 request.sequence,response.status,response.state);
+            if request.sequence==6 && response.status==Status::Processed {
+                fs::write(dir.join("receipt"),response.state.to_be_bytes()).unwrap();
+            }
             if name=="a" && request.sequence==4 && response.status==Status::Processed {
                 // Commit has happened. Lose the response on purpose.
                 std::process::exit(42);
@@ -165,8 +179,10 @@ fn main() {
     assert_eq!(revoked.status,Status::Processed);
     let current=wait("destination install",||admin.resolve(&key,now()+2500)
         .filter(|r|r.group==target && r.generation==2));
-    let (_a,new_a)=start_broker(root.path(),"a2");
-    let (_b,new_b)=start_broker(root.path(),"b2");
+    let path=ReplyPath::default();
+    let (mut a2,new_a)=start_broker(root.path(),"a2");
+    let (mut b2,new_b)=open_broker(root.path(),"b2",Some(&path));
+    new_b.sock.set_read_timeout(Some(std::time::Duration::from_millis(1500))).unwrap();
     pair.install(0,new_a).unwrap();
     pair.install(1,new_b).unwrap();
     assert_eq!(send(&mut pair,route,5,1).status,Status::Stale);
@@ -176,6 +192,17 @@ fn main() {
     let fifth=send(&mut pair,current,5,v5);
     assert_eq!((v5,fifth.status,fifth.state),(385,Status::Processed,1067));
     let v6=responder.receive(fifth.state);
+    // The next first attempt goes to B. Its forward link works. Hold
+    // both processes alive and drop only its encrypted downstream bytes.
+    path.isolate();
+    let sixth=send(&mut pair,current,6,v6);
+    assert_eq!((sixth.status,sixth.state,sixth.sequence),(Status::Processed,3322,6));
+    assert!(path.discarded()>0,"did not lose a reply");
+    for (dir,p) in [("a2",&mut a2),("b2",&mut b2)] {
+        assert_eq!(fs::read(root.path().join(dir).join("receipt")).unwrap(),3322u64.to_be_bytes());
+        assert!(p.0.try_wait().unwrap().is_none());
+    }
+    println!("canonical one-way loss bytes={} both brokers live state=3322",path.discarded());
     let last=app.send(&key,6,v6,BUDGET).unwrap();
     assert_eq!((v6,last.state,last.sequence,last.generation),(1188,3322,6,2));
     sender.finish();

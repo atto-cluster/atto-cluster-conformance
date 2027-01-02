@@ -132,8 +132,11 @@ operations. The guest programs use ordinary guarded receive methods.
 Sequence 4 forces broker A to exit after reading the upstream commit and
 before writing its reply. The same request must recover on B. Both paths
 are then unavailable. After a committed move, fresh broker connections
-must reject the previous owner and replay 341 at the new one. The last
-direct delivery checks the brokered and direct paths share the same state.
+must reject the previous owner and replay 341 at the new one. For sequence 6 a loopback test link drops encrypted replies from B while
+requests to it still arrive. A must observe that B received the committed
+state before the retry, return the same result, and remain alive alongside B.
+The controller checks that bytes were actually dropped. A final direct
+retry checks that brokered and direct paths share the same state.
 The run exercises real message exchange under process failure on one host.
 Only the Raft guest is durably replicated. The two JVM workers keep local
 state and the adapter does not implement general guest Proxy syntax.
