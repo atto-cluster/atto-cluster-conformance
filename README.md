@@ -92,3 +92,20 @@ Support ZeroMQ-inspired brokerless direct messaging, optional active-active live
 ## Mandatory deployment portability: OCI optional
 
 Atto Cluster must operate both with and without OCI containers. Native host processes on bare metal or virtual machines are a first-class deployment mode; OCI images and container runtimes are optional packaging and isolation integrations, not prerequisites. Kubernetes, Docker and containerd must not be required for cluster formation, Proxy messaging, discovery, consensus, storage or supervision. Use the same versioned protocols and logical identities in native, containerized and mixed clusters. Advertised endpoints, credentials, persistent state and resource limits must be explicit rather than inferred from container metadata. Native deployments must provide equivalent required security controls or fail closed when unavailable; container isolation alone is not sufficient. Qualification must include native-only, OCI-only and mixed-mode multi-process deployments, restart/rejoin and persistent-state recovery. Implementation and executable tests must use only Rust or Atto. These are mandatory design and acceptance requirements, not claims of existing support.
+
+
+## Guarded Counter on Java and Graal
+
+The two compiler jobs use separate checkouts and JVMs. Both consume the
+same Atto source as [the broker Counter fixture](https://github.com/atto-lang/atto-platform-conformance/blob/1df2595e6faa8fe56cbd796ba2d71ce9ac5c11b5/fixtures/actors/persistence/durable_counter_broker_v1.atto).
+The [state access rule](https://github.com/atto-lang/atto-spec/blob/28ea837c6b80cdde6df53c04fb38f6b7d321eaf2/language/actor-execution-classes-v1.md)
+requires guarded actor access. Each job checks a direct-state mutation is
+rejected before running four updates, four reads and six invalid requests.
+
+The Java job executes the emitted class under the interpreter with the
+compiler absent from its classpath. The Graal job validates the concrete
+Truffle root type before invoking its CallTarget with three boxed signed
+64-bit operands. Its scalar refinement check remains separate. The Rust
+host owns the copied scalar state and all process I/O. These restricted
+guests receive no network, file or storage capabilities. Worker mode is
+a std conformance adapter. No language keyword, core or alloc API changes.

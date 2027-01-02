@@ -11,9 +11,9 @@ jobs:
       matrix:
         include:
           - backend: java
-            revision: 6d87da62693993aaad3e1dabecc391782894b684
+            revision: 8ed137d0692d75a7ad088f3b5ec9340ba0033c22
           - backend: graal
-            revision: 80e2986fe145d07e85e10b0fa7607b4c33e0e724
+            revision: 1e0e5048605a2ac6763e7671387241cde00765fa
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
