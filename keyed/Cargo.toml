@@ -1,0 +1,15 @@
+[package]
+name = "atto-keyed-conformance"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+atto-consensus = { path = "../quorum" }
+atto-registry = { git = "https://github.com/atto-cluster/atto-registry.git", rev = "d606e4c938267489977525ca41ea3e6ed704e373" }
+atto-transport = { git = "https://github.com/atto-cluster/atto-transport.git", rev = "e8660949dd3fa9291525d0571c396d0879f10ff6" }
+
+[dev-dependencies]
+rcgen = "0.13"
+serde_json = "1"
+tempfile = "3"
