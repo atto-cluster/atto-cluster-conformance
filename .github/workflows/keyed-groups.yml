@@ -1,0 +1,28 @@
+name: Static OAID across three Raft groups
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-cluster/atto-consensus
+          ref: e840228ac3a29217f412a53fbfb2a68e646a8001
+          path: quorum
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-cluster/atto-registry
+          ref: d606e4c938267489977525ca41ea3e6ed704e373
+          path: registry
+          persist-credentials: false
+      - run: cargo build --manifest-path quorum/Cargo.toml --bin atto-quorum
+      - run: cargo test --manifest-path keyed/Cargo.toml --test three_groups -- --nocapture
+        env:
+          ATTO_QUORUM: ${{ github.workspace }}/quorum/target/debug/atto-quorum
